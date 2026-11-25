@@ -31,7 +31,7 @@ const DEFAULT_POSTS = [
 ];
 
 // Bump together with version.json on every deploy: open apps reload themselves when it changes
-const APP_VERSION = '2026-11-20.3';
+const APP_VERSION = '2026-11-25.1';
 
 const CATEGORY_ORDER = ['Segurança Econ', 'Segurança Nurban', 'Segurança Kallas', 'Segurança Cursino', 'Limpeza'];
 const CATEGORY_ICONS = { 'Segurança Econ': '🛡️', 'Segurança Nurban': '🏢', 'Segurança Kallas': '🔐', 'Segurança Cursino': '📍', 'Limpeza': '🧹' };
@@ -308,6 +308,53 @@ function normalizeText(s) {
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ===== Backups =====
+// Collections the app edits: these go into each backup and come back on a restore
+const BACKUP_PATHS = ['posts', 'qras', 'folgas', 'coberturas'];
+const BACKUP_KEEP_DAYS = 30;       // the database rules only allow deleting backups older than this
+const BACKUP_DEBOUNCE_MS = 8000;   // several quick edits in a row become one backup
+
+// JSON with sorted keys, so the same data always gives the same text (to compare states)
+function stableStringify(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
+  if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+  return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined)
+    .map(k => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
+}
+
+function backupCounts(state) {
+  const out = {};
+  BACKUP_PATHS.forEach(p => {
+    const v = state && state[p];
+    out[p] = v && typeof v === 'object' ? Object.values(v).filter(x => x != null).length : 0;
+  });
+  return out;
+}
+
+function backupCountsLabel(c) {
+  c = c || {};
+  return `${c.posts || 0} postos · ${c.qras || 0} QRAs · ${c.coberturas || 0} coberturas · ${c.folgas || 0} folgas`;
+}
+
+// Takes the app's collections out of any backup object (in-app backup or a PC backup file).
+// Throws when it has no posts or no QRAs, so an empty/wrong file never wipes the database.
+function pickBackupState(obj) {
+  if (!obj || typeof obj !== 'object') throw new Error('Arquivo inválido.');
+  const state = {};
+  BACKUP_PATHS.forEach(p => {
+    const v = obj[p];
+    state[p] = v && typeof v === 'object' && Object.keys(v).length ? v : null;
+  });
+  if (!state.posts || !state.qras) throw new Error('Esse backup não tem postos ou QRAs: não dá para restaurar com ele.');
+  return state;
+}
+
+function formatBackupTime(ts) {
+  return new Date(ts).toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'
+  });
 }
 
 function makeId(name) {
@@ -901,6 +948,52 @@ class FirebaseManager {
   transaction(path, fn) { return this.db.ref(path).transaction(fn).then(r => r.committed); }
   update(path, value) { return this.db.ref(path).update(value); }
   remove(path) { return this.db.ref(path).remove(); }
+
+  // ===== Backups inside the database =====
+  // backups/meta/<id> = { ts, motivo, counts }  (small, for the list)
+  // backups/data/<id> = { ts, json }            (the full state, read only to restore)
+  // The rules let the team create a backup but only delete it after BACKUP_KEEP_DAYS.
+  // tipo 'antes-restaurar' marks the snapshot taken right before a restore (the "undo")
+  async saveBackup(state, motivo, tipo) {
+    const id = this.db.ref('backups/meta').push().key;
+    const ts = firebase.database.ServerValue.TIMESTAMP;
+    const meta = { ts, motivo: String(motivo || 'Alteração').slice(0, 300), counts: backupCounts(state) };
+    if (tipo) meta.tipo = tipo;
+    await this.db.ref().update({
+      [`backups/meta/${id}`]: meta,
+      [`backups/data/${id}`]: { ts, json: JSON.stringify(state) }
+    });
+    return id;
+  }
+
+  async listBackups(limit = 60) {
+    const snap = await this.db.ref('backups/meta').orderByChild('ts').limitToLast(limit).once('value');
+    const out = [];
+    snap.forEach(c => { out.push({ id: c.key, ...c.val() }); });
+    return out.reverse(); // newest first
+  }
+
+  async loadBackup(id) {
+    const snap = await this.db.ref(`backups/data/${id}`).once('value');
+    const v = snap.val();
+    return v && v.json ? JSON.parse(v.json) : null;
+  }
+
+  // Deletes backups past the retention (1 day of slack for a device clock that runs ahead)
+  async pruneBackups() {
+    const cutoff = Date.now() - (BACKUP_KEEP_DAYS + 1) * 86400000;
+    const snap = await this.db.ref('backups/meta').orderByChild('ts').endAt(cutoff).limitToFirst(50).once('value');
+    const updates = {};
+    snap.forEach(c => { updates[`backups/meta/${c.key}`] = null; updates[`backups/data/${c.key}`] = null; });
+    if (Object.keys(updates).length) await this.db.ref().update(updates);
+  }
+
+  // Puts the app's collections back exactly as in the backup, in one atomic write
+  restoreState(state) {
+    const updates = {};
+    BACKUP_PATHS.forEach(p => { updates[p] = state[p] || null; });
+    return this.db.ref().update(updates);
+  }
 }
 
 // ============================================================
@@ -927,6 +1020,11 @@ class CoberturasApp {
     this.view = 'postos';
     this.lastAlarmKeys = new Set();
     this.renderQueued = false;
+    this.backupTimer = null;
+    this.backupMotivos = [];
+    this.lastBackupJson = null;
+    this.backupFailWarned = false;
+    this.backupPruned = false;
   }
 
   init() {
@@ -1022,12 +1120,168 @@ class CoberturasApp {
     try {
       await promise;
       if (successMsg) this.showToast(successMsg, 'success');
+      this.queueBackup(successMsg);
       return true;
     } catch (err) {
       console.error('Write failed:', err);
       this.showToast('❌ Falha ao salvar. A equipe NÃO vê essa alteração.', 'error');
       return false;
     }
+  }
+
+  // ===== Automatic backup after every change =====
+
+  queueBackup(motivo) {
+    this.backupMotivos.push(motivo || 'Alteração');
+    clearTimeout(this.backupTimer);
+    this.backupTimer = setTimeout(() => this.flushBackup(), BACKUP_DEBOUNCE_MS);
+  }
+
+  currentState() {
+    const state = {};
+    BACKUP_PATHS.forEach(p => {
+      const v = this.sched[p];
+      state[p] = v && Object.keys(v).length ? JSON.parse(JSON.stringify(v)) : null;
+    });
+    return state;
+  }
+
+  async flushBackup() {
+    clearTimeout(this.backupTimer);
+    this.backupTimer = null;
+    if (!this.backupMotivos.length) return;
+    if (this.backupSaving || !Object.values(this.loaded).every(Boolean)) {
+      this.backupTimer = setTimeout(() => this.flushBackup(), BACKUP_DEBOUNCE_MS);
+      return;
+    }
+    const state = this.currentState();
+    // An empty list of posts/QRAs is a problem, never a state worth keeping as "the last backup"
+    if (!state.posts || !state.qras) { console.warn('Backup skipped: no posts or QRAs'); this.backupMotivos = []; return; }
+    const json = stableStringify(state);
+    const motivos = [...new Set(this.backupMotivos)];
+    this.backupMotivos = [];
+    if (json === this.lastBackupJson) return;
+    this.backupSaving = true;
+    try {
+      await this.firebase.saveBackup(state, motivos.join('; '));
+      this.lastBackupJson = json;
+      if (!this.backupPruned) { this.backupPruned = true; this.firebase.pruneBackups().catch(e => console.warn('pruneBackups:', e)); }
+    } catch (err) {
+      console.error('Backup failed:', err);
+      this.backupMotivos.unshift(...motivos); // try again with the next change
+      if (!this.backupFailWarned) {
+        this.backupFailWarned = true;
+        this.showToast('⚠️ A alteração foi salva, mas o backup automático falhou (veja as regras do Firebase).', 'error');
+      }
+    } finally {
+      this.backupSaving = false;
+    }
+  }
+
+  // ===== Restore (💾 button) =====
+
+  async showBackupModal() {
+    this.showModal('backup-modal');
+    const last = document.getElementById('backup-last');
+    const lastBtn = document.getElementById('backup-restore-last');
+    const list = document.getElementById('backup-list');
+    document.getElementById('backup-file').value = '';
+    last.textContent = 'Carregando…';
+    lastBtn.disabled = true;
+    lastBtn.onclick = null;
+    list.innerHTML = '';
+    let backups;
+    try {
+      backups = await this.firebase.listBackups();
+    } catch (err) {
+      console.error('listBackups:', err);
+      last.textContent = /permission/i.test(err.message || '')
+        ? '⚠️ Sem permissão para ler os backups. Publique as regras novas do banco no console do Firebase.'
+        : '⚠️ Não foi possível carregar os backups (sem internet?).';
+      return;
+    }
+    if (!backups.length) { last.textContent = 'Nenhum backup salvo ainda. O primeiro é feito na próxima alteração.'; return; }
+
+    list.innerHTML = backups.map(b => `
+      <div class="backup-row">
+        <div class="backup-row-info">
+          <div class="backup-row-when">${esc(formatBackupTime(b.ts))}${b.tipo === 'antes-restaurar' ? ' <span class="backup-tag">↩️ desfazer restauração</span>' : ''}</div>
+          <div class="backup-row-what" title="${esc(b.motivo)}">${esc(b.motivo)}</div>
+          <div class="backup-row-what">${esc(backupCountsLabel(b.counts))}</div>
+        </div>
+        <button class="btn-secondary btn-small" data-backup="${esc(b.id)}">Restaurar</button>
+      </div>`).join('');
+    list.querySelectorAll('[data-backup]').forEach(btn => btn.addEventListener('click', () => {
+      const b = backups.find(x => x.id === btn.dataset.backup);
+      this.restoreFromDb(b);
+    }));
+
+    // "Last backup" = the newest one that is different from what the app shows now
+    // (the newest is usually the current state itself, made right after the last change).
+    // Skips the "before restore" snapshots (usually the broken state: they stay in the list as the undo)
+    // and anything without posts/QRAs, so a panicked second click never brings the problem back.
+    const nowJson = Object.values(this.loaded).every(Boolean) ? stableStringify(this.currentState()) : null;
+    let target = null;
+    for (const b of backups.filter(x => x.tipo !== 'antes-restaurar').slice(0, 15)) {
+      try {
+        const data = await this.firebase.loadBackup(b.id);
+        pickBackupState(data);
+        if (stableStringify(data) !== nowJson) { target = b; break; }
+      } catch (e) { console.warn('backup candidate skipped:', b.id, e.message); }
+    }
+    if (!target) { last.textContent = 'O app já está igual ao último backup. Para voltar mais, escolha um backup anterior abaixo.'; return; }
+    last.innerHTML = `<b>${esc(formatBackupTime(target.ts))}</b> — ${esc(target.motivo)}<br>${esc(backupCountsLabel(target.counts))}`;
+    lastBtn.disabled = false;
+    lastBtn.onclick = () => this.restoreFromDb(target);
+  }
+
+  async restoreFromDb(b) {
+    try {
+      const data = await this.firebase.loadBackup(b.id);
+      this.askRestore(pickBackupState(data), `de ${formatBackupTime(b.ts)}`);
+    } catch (err) {
+      this.showToast(`❌ ${err.message || 'Não foi possível abrir o backup.'}`, 'error');
+    }
+  }
+
+  restoreFromFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(reader.result);
+        const when = obj._backup && obj._backup.data ? formatBackupTime(obj._backup.data) : file.name;
+        this.askRestore(pickBackupState(obj), `do arquivo ${file.name} (${when})`);
+      } catch (err) {
+        this.showToast(`❌ ${err instanceof SyntaxError ? 'Esse arquivo não é um backup válido.' : err.message}`, 'error');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  askRestore(state, label) {
+    const c = backupCounts(state);
+    this.confirm(`Restaurar o backup ${label}?\n\n${backupCountsLabel(c)}\n\nPostos, QRAs, folgas e coberturas voltam a ficar como nesse backup, para toda a equipe. O que está no app agora é salvo antes, então dá para desfazer.`,
+      () => this.doRestore(state, label));
+  }
+
+  async doRestore(state, label) {
+    // Save what is there now first, so the restore can be undone
+    if (Object.values(this.loaded).every(Boolean)) {
+      const before = this.currentState();
+      if (before.posts || before.qras || before.coberturas || before.folgas) {
+        try { await this.firebase.saveBackup(before, `Antes de restaurar o backup ${label}`, 'antes-restaurar'); }
+        catch (err) {
+          console.error('Pre-restore backup failed:', err);
+          this.showToast('⚠️ Não deu para salvar o estado atual antes de restaurar (o backup do PC continua valendo).', 'error');
+        }
+      }
+    }
+    // the restore's own write() queues a backup of the restored state
+    this.backupMotivos = [];
+    this.lastBackupJson = null;
+    const ok = await this.write(this.firebase.restoreState(state), `✅ Backup ${label} restaurado`);
+    if (ok) this.hideModal('backup-modal');
   }
 
   // ===== Views =====
@@ -2434,6 +2688,10 @@ class CoberturasApp {
       this.showModal('firebase-setup-modal');
     });
     on('save-firebase-config', 'click', () => this.saveFirebaseConfig());
+    on('backup-btn', 'click', () => this.showBackupModal());
+    on('backup-file', 'change', e => this.restoreFromFile(e.target.files[0]));
+    // closing/hiding the app: save the pending backup now instead of waiting
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.backupTimer) this.flushBackup(); });
 
     on('add-post-btn', 'click', () => this.showPostModal(null));
     on('submit-new-post', 'click', () => this.savePost());
@@ -2481,7 +2739,7 @@ class CoberturasApp {
 
 // Exposed for tests (Node) without touching the DOM
 if (typeof module !== 'undefined') {
-  module.exports = { Schedule, shiftsOf, prevSlot, nextSlot, addDays, toDateStr, currentSlot, shiftWindow, slotEnded, slotAlarmActive, postHoursLabel, alternationParity, holidayName, hybridHolidayShift };
+  module.exports = { stableStringify, backupCounts, backupCountsLabel, pickBackupState, formatBackupTime, Schedule, shiftsOf, prevSlot, nextSlot, addDays, toDateStr, currentSlot, shiftWindow, slotEnded, slotAlarmActive, postHoursLabel, alternationParity, holidayName, hybridHolidayShift };
 } else {
   const app = new CoberturasApp();
   window.app = app;

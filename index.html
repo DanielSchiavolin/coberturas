@@ -98,6 +98,7 @@
     <!-- ===== FLOATING ACTION BUTTONS ===== -->
     <div class="fab-container">
         <button id="sound-btn" class="fab fab-config" data-tooltip="Som dos alertas" aria-label="Som dos alertas">🔕</button>
+        <button id="backup-btn" class="fab fab-config" data-tooltip="Backups / restaurar" aria-label="Backups">💾</button>
         <button id="config-btn" class="fab fab-config" data-tooltip="Configurações Firebase" aria-label="Configurações">⚙️</button>
         <button id="add-post-btn" class="fab fab-add" data-tooltip="Adicionar novo posto" aria-label="Adicionar posto">➕</button>
         <button id="whatsapp-btn" class="fab fab-whatsapp" data-tooltip="Compartilhar via WhatsApp" aria-label="Compartilhar WhatsApp">📱</button>
@@ -305,6 +306,29 @@
                 <div class="export-title">🔁 Coberturas</div>
                 <p class="export-hint">Coberturas a resolver e coberturas agendadas.</p>
                 <button id="export-cob-btn" class="btn-primary btn-cover">🔁 Exportar coberturas</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== BACKUP / RESTORE MODAL ===== -->
+    <div id="backup-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="backup-modal" aria-label="Fechar">✕</button>
+            <h2 class="modal-title">💾 Backups</h2>
+            <p class="export-hint">A cada alteração no app um backup é salvo sozinho (ficam 30 dias). Restaurar faz postos, QRAs, folgas e coberturas voltarem a ficar como estavam naquele momento, para toda a equipe. Antes de restaurar, o que está no app agora também é salvo, então dá para desfazer.</p>
+            <div class="export-block">
+                <div class="export-title">⏪ Último backup</div>
+                <div id="backup-last" class="export-hint">Carregando…</div>
+                <button id="backup-restore-last" class="btn-primary" disabled>⏪ Restaurar o último backup</button>
+            </div>
+            <div class="export-block">
+                <div class="export-title">🕘 Todos os backups</div>
+                <div id="backup-list" class="backup-list"></div>
+            </div>
+            <div class="export-block">
+                <div class="export-title">📂 Restaurar de arquivo</div>
+                <p class="export-hint">Se o banco inteiro sumir: escolha um arquivo <b>coberturas_….json</b> da pasta backups-firebase (no PC ou no Google Drive).</p>
+                <input type="file" id="backup-file" accept=".json,application/json" class="form-input">
             </div>
         </div>
     </div>

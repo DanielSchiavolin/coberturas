@@ -41,12 +41,16 @@ O "+ adicionar" da vaga já sabe o posto e o turno: basta escolher alguém da re
 - Botão 📱 exporta para o WhatsApp: 🟢 titular · 🟡 cobertura · 🔴 sem cobertura · ⚪ ninguém escalado, mais a lista do que precisa de cobertura.
 - **📱 → 🗂️ Escala geral**: todos os postos com quem está em cada vaga (par/ímpar, "todo dia" quando a mesma pessoa tem par e ímpar, dias escolhidos, sábado/domingo da semana, escala dupla com onde mais trabalha, vagas abertas), os **avulsos** dos próximos 7 dias (coberturas com quem está sendo coberto, pedidos a definir, folgas) e a **reserva**.
 
+## Backup e restauração (💾)
+- **A cada alteração** (posto, QRA, folga, cobertura) o app salva sozinho um backup no próprio banco, em `backups/`. Várias alterações seguidas em poucos segundos viram um backup só. Ficam **30 dias**, e as regras do banco não deixam apagar um backup antes disso.
+- O botão **💾** mostra o **último backup diferente do que está no app agora** (botão "⏪ Restaurar o último backup") e a lista de todos, com data, hora, o que foi alterado e quantos postos/QRAs/coberturas/folgas tinha.
+- Restaurar volta **postos, QRAs, folgas e coberturas** (não mexe em pagamentos, ADM nem procedimentos). Antes, o estado atual é salvo como "Antes de restaurar…", então dá para desfazer.
+- **Se o banco inteiro sumir**: 💾 → "Restaurar de arquivo" e escolha um `coberturas_….json` de `Documentos\Front Security\backups-firebase` ou do Google Drive (`Meu Drive\Front Security\backups-firebase`). Esses arquivos vêm do backup do PC (12:00, 19:00 e ao entrar no Windows); ver `seguranca-firebase\LEIAME.md`.
+- Um backup sem postos ou sem QRAs nunca é salvo nem restaurado.
+
 ## Configuração (uma vez)
 1. Criar um projeto novo no [Firebase Console](https://console.firebase.google.com) (ex.: `front-security-coberturas`).
-2. Criar o **Realtime Database** e, em **Regras**, publicar:
-   ```json
-   { "rules": { ".read": true, ".write": true } }
-   ```
+2. Criar o **Realtime Database** e, em **Regras**, publicar o conteúdo de `seguranca-firebase\regras-coberturas.json` (nunca `".read": true, ".write": true`).
 3. Em ⚙️ Configurações do projeto → Seus apps → `</>` (Web), registrar o app e copiar o `firebaseConfig`.
 4. Colar o `firebaseConfig` no app (⚙️). Os postos do QTI são importados automaticamente no primeiro acesso.
 
