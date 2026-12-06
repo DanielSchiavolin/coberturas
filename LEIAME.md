@@ -58,5 +58,11 @@ Num posto diurno, a linha "Diurno todo dia" some enquanto houver alguém em Diur
 3. Em ⚙️ Configurações do projeto → Seus apps → `</>` (Web), registrar o app e copiar o `firebaseConfig`.
 4. Colar o `firebaseConfig` no app (⚙️). Os postos do QTI são importados automaticamente no primeiro acesso.
 
+## Versão instalável (teste)
+- Endereço: `https://danielschiavolin.github.io/coberturas/instalavel/`. Usa o mesmo `app.js`, `style.css` e banco da versão normal; só acrescenta manifest, ícones e um service worker que vale **só para a pasta `instalavel/`**. A versão normal (`/coberturas/`) continua igual e sem service worker.
+- Instalar: Android/Chrome → "Instalar app" · iPhone/Safari → Compartilhar → "Adicionar à Tela de Início" · PC (Chrome/Edge) → ícone de instalar na barra de endereço.
+- `instalavel/index.html` é cópia do `index.html` com `<base href="../">`, manifest, ícones e o registro do service worker. **Enquanto for teste, toda mudança no `index.html` tem que ser repetida nele.**
+- **Se der problema**: a equipe volta a usar o endereço normal (`/coberturas/`) na hora. Para tirar a versão instalável dos aparelhos, copie `instalavel/sw-desligar.js` por cima de `instalavel/sw.js` e publique (não apague a pasta: o service worker já instalado continuaria lá). A tag `antes-do-instalavel` marca o código de antes desta mudança.
+
 ## Publicar uma versão nova
 Ao publicar, aumente o número em `APP_VERSION` (app.js) **e** em `version.json` (o mesmo valor). Os apps abertos verificam a cada 5 minutos e se atualizam sozinhos.

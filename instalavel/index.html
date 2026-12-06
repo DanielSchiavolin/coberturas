@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <!-- VERSÃO INSTALÁVEL (PWA). Cópia do ../index.html com só estas diferenças: <base>, manifest,
+         ícones e o registro do service worker no fim. Ao mudar o ../index.html, mude aqui também. -->
+    <base href="../">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Front Security - Coberturas</title>
+    <meta name="description" content="Controle de QRAs, folgas e coberturas dos postos da Front Security em tempo real.">
+    <meta name="theme-color" content="#1B2A4A">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Coberturas">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="instalavel/manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="instalavel/icone-192.png">
+    <link rel="apple-touch-icon" href="instalavel/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- ===== HEADER ===== -->
+    <header id="app-header">
+        <div class="header-brand">
+            <svg class="header-logo" viewBox="0 0 50 50" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="20" cy="25" r="18" stroke="#F5A623" stroke-width="4" fill="none"/>
+                <circle cx="20" cy="25" r="10" fill="#1B2A4A" stroke="#1B2A4A" stroke-width="3"/>
+                <circle cx="20" cy="25" r="3" fill="#FFFFFF"/>
+                <circle cx="32" cy="10" r="4" fill="#F5A623"/>
+                <path d="M35 15 L35 40 L45 40" stroke="#1B2A4A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                <path d="M35 15 L35 28 L44 28" stroke="#1B2A4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                <path d="M8 8 A20 20 0 0 1 32 8" stroke="#1B2A4A" stroke-width="4" stroke-linecap="round" fill="none"/>
+            </svg>
+            <div class="header-text">
+                <h1 class="header-title">FRONT SECURITY</h1>
+                <span class="header-subtitle">Coberturas</span>
+            </div>
+        </div>
+        <div class="header-info">
+            <div class="header-connection">
+                <span id="connection-status" class="conn-dot disconnected"></span>
+                <span id="connection-text" class="conn-text">Offline</span>
+            </div>
+            <div class="header-time">
+                <div id="clock" class="clock">--:--:--</div>
+                <div id="current-date" class="current-date">--</div>
+            </div>
+            <span id="pending-count" class="pending-badge">Carregando...</span>
+        </div>
+    </header>
+
+    <!-- ===== MAIN CONTENT ===== -->
+    <main class="main-content">
+        <nav class="view-tabs" role="tablist">
+            <button class="view-tab active" data-view="postos" role="tab">🏢 Postos</button>
+            <button class="view-tab" data-view="qras" role="tab">👥 QRAs <span id="qra-count" class="tab-count"></span></button>
+            <button class="view-tab" data-view="agenda" role="tab"><span class="tab-long">📅 Folgas &amp; Coberturas</span><span class="tab-short">📅 Agenda</span> <span id="agenda-count" class="tab-count"></span></button>
+        </nav>
+
+        <section id="view-postos" class="view active">
+            <div class="toolbar">
+                <input type="search" id="post-search" class="form-input" placeholder="🔎 Buscar posto, categoria ou QRA...">
+            </div>
+            <div id="posts-container">
+                <div class="loading-state">
+                    <div class="loading-spinner"></div>
+                    <p>Conectando ao servidor...</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="view-qras" class="view">
+            <div class="toolbar">
+                <input type="search" id="qra-search" class="form-input" placeholder="🔎 Buscar QRA ou posto...">
+                <button id="add-qra-btn" class="btn-primary btn-inline">➕ Novo QRA</button>
+            </div>
+            <div class="filter-row" id="qra-filters">
+                <div class="filter-group" data-group="shift">
+                    <button class="filter-chip active" data-value="">Todos</button>
+                    <button class="filter-chip" data-value="diurno">☀️ Diurno</button>
+                    <button class="filter-chip" data-value="noturno">🌙 Noturno</button>
+                </div>
+                <div class="filter-group" data-group="parity">
+                    <button class="filter-chip active" data-value="">Todos</button>
+                    <button class="filter-chip" data-value="0">Par</button>
+                    <button class="filter-chip" data-value="1">Ímpar</button>
+                </div>
+            </div>
+            <div id="qra-list"></div>
+        </section>
+
+        <section id="view-agenda" class="view">
+            <div class="toolbar">
+                <input type="search" id="agenda-search" class="form-input" placeholder="🔎 Buscar na agenda (posto, QRA, data)...">
+                <button id="add-folga-btn" class="btn-primary btn-inline">🏖️ Nova Folga</button>
+                <button id="add-cobertura-btn" class="btn-primary btn-inline btn-cover">🔁 Nova Cobertura</button>
+            </div>
+            <div id="agenda-list"></div>
+        </section>
+    </main>
+
+    <!-- ===== FLOATING ACTION BUTTONS ===== -->
+    <div class="fab-container">
+        <button id="sound-btn" class="fab fab-config" data-tooltip="Som dos alertas" aria-label="Som dos alertas">🔕</button>
+        <button id="backup-btn" class="fab fab-config" data-tooltip="Backups / restaurar" aria-label="Backups">💾</button>
+        <button id="config-btn" class="fab fab-config" data-tooltip="Configurações Firebase" aria-label="Configurações">⚙️</button>
+        <button id="add-post-btn" class="fab fab-add" data-tooltip="Adicionar novo posto" aria-label="Adicionar posto">➕</button>
+        <button id="whatsapp-btn" class="fab fab-whatsapp" data-tooltip="Compartilhar via WhatsApp" aria-label="Compartilhar WhatsApp">📱</button>
+    </div>
+
+    <!-- ===== FIREBASE SETUP MODAL ===== -->
+    <div id="firebase-setup-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h2 class="modal-title">🔧 Configuração Firebase</h2>
+            <p style="margin-bottom: 12px; color: rgba(255,255,255,0.8); font-size: 0.9rem;">
+                Este app usa um banco próprio, separado do QTI Monitor. Cole abaixo o firebaseConfig do projeto de coberturas:
+            </p>
+            <div class="form-group">
+                <label class="form-label" for="firebase-config-input">Configuração Firebase (JSON)</label>
+                <textarea id="firebase-config-input" class="form-input firebase-config-input" placeholder='{
+  "apiKey": "sua-api-key",
+  "authDomain": "seu-projeto.firebaseapp.com",
+  "databaseURL": "https://seu-projeto-default-rtdb.firebaseio.com",
+  "projectId": "seu-projeto",
+  "appId": "1:123:web:abc123"
+}'></textarea>
+            </div>
+            <button id="save-firebase-config" class="btn-primary">🚀 Conectar ao Firebase</button>
+        </div>
+    </div>
+
+    <!-- ===== ADD/EDIT POST MODAL ===== -->
+    <div id="add-post-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="add-post-modal" aria-label="Fechar">✕</button>
+            <h2 id="add-post-modal-title" class="modal-title">➕ Novo Posto</h2>
+            <input type="hidden" id="edit-post-id" value="">
+
+            <div class="form-group">
+                <label class="form-label" for="new-post-name">Nome do Posto</label>
+                <input type="text" id="new-post-name" class="form-input" placeholder="Ex: Vila Nova">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="new-post-category">Categoria</label>
+                <select id="new-post-category" class="form-select">
+                    <option value="Segurança Econ">Segurança Econ</option>
+                    <option value="Segurança Nurban">Segurança Nurban</option>
+                    <option value="Segurança Kallas">Segurança Kallas</option>
+                    <option value="Segurança Cursino">Segurança Cursino</option>
+                    <option value="Limpeza">Limpeza</option>
+                    <option value="custom">+ Nova Categoria...</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="custom-category-group" style="display: none;">
+                <label class="form-label" for="new-post-custom-category">Nome da Nova Categoria</label>
+                <input type="text" id="new-post-custom-category" class="form-input" placeholder="Ex: Segurança Nova">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="new-post-escala-type">Tipo de Escala</label>
+                <select id="new-post-escala-type" class="form-select">
+                    <option value="diurno">☀️ Diurno (07h às 19h)</option>
+                    <option value="noturno">🌙 Noturno (19h às 07h)</option>
+                    <option value="24h">🔄 24 Horas</option>
+                    <option value="hibrido">📅 Híbrido (noturno seg–sex 17h, sáb/dom/feriado 19h)</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="new-post-start">Começa a operar em (opcional)</label>
+                <input type="date" id="new-post-start" class="form-input">
+                <small class="form-note">Posto novo que ainda não abriu: dá para montar a escala antes, sem gerar alerta nem choque até essa data.</small>
+            </div>
+
+            <div class="form-group" id="group-alert-diurno">
+                <label class="form-label" for="new-post-alert-diurno">Horário de Alerta - Diurno (turno 07h–19h)</label>
+                <input type="time" id="new-post-alert-diurno" class="form-input" value="05:00">
+            </div>
+
+            <div class="form-group" id="group-alert-noturno">
+                <label class="form-label" for="new-post-alert-noturno">Horário de Alerta - Noturno (turno 19h–07h)</label>
+                <input type="time" id="new-post-alert-noturno" class="form-input" value="17:00">
+            </div>
+
+            <div class="form-group" id="group-standard-days">
+                <label class="form-label">Dias de Funcionamento</label>
+                <div class="checkbox-group" id="post-days"></div>
+            </div>
+
+            <div class="form-group" id="group-hibrido-days" style="display: none;">
+                <label class="form-label">Escala Híbrida (Turno por Dia)</label>
+                <div class="hibrido-grid" style="display: flex; flex-direction: column; gap: 8px;"></div>
+            </div>
+
+            <button id="submit-new-post" class="btn-primary">✅ Salvar Posto</button>
+        </div>
+    </div>
+
+    <!-- ===== ADD/EDIT QRA MODAL ===== -->
+    <div id="qra-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="qra-modal" aria-label="Fechar">✕</button>
+            <h2 id="qra-modal-title" class="modal-title">👤 Novo QRA</h2>
+            <input type="hidden" id="qra-id" value="">
+            <input type="hidden" id="qra-post" value="">
+            <input type="hidden" id="qra-turno" value="">
+            <div id="qra-slot-info" class="slot-info"></div>
+
+            <div class="form-group" id="qra-custom-group" style="display: none;">
+                <label class="form-label" for="qra-custom-shift">Turno</label>
+                <select id="qra-custom-shift" class="form-select"></select>
+                <label class="form-label" style="margin-top: 10px;">Dias da semana</label>
+                <div class="checkbox-group" id="qra-custom-days"></div>
+            </div>
+            <div class="form-group" id="qra-pick-group">
+                <label class="form-label" for="qra-pick">Quem vai ocupar a vaga</label>
+                <select id="qra-pick" class="form-select"></select>
+            </div>
+            <div class="form-group" id="qra-name-group">
+                <label class="form-label" for="qra-name">Nome (QRA)</label>
+                <input type="text" id="qra-name" class="form-input" placeholder="Ex: João Silva">
+            </div>
+            <div class="form-group" id="qra-phone-group">
+                <label class="form-label" for="qra-phone">Telefone (opcional)</label>
+                <input type="tel" id="qra-phone" class="form-input" placeholder="(11) 90000-0000">
+            </div>
+            <button id="save-qra" class="btn-primary">✅ Salvar QRA</button>
+        </div>
+    </div>
+
+    <!-- ===== FOLGA MODAL ===== -->
+    <div id="folga-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="folga-modal" aria-label="Fechar">✕</button>
+            <h2 class="modal-title">🏖️ Alerta de Folga</h2>
+            <div class="form-group">
+                <label class="form-label" for="folga-qra">QRA</label>
+                <select id="folga-qra" class="form-select"></select>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="folga-date">Dia da folga</label>
+                <input type="date" id="folga-date" class="form-input">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="folga-note">Observação (opcional)</label>
+                <input type="text" id="folga-note" class="form-input" placeholder="Ex: consulta médica">
+            </div>
+            <div id="folga-info" class="info-box"></div>
+            <button id="save-folga" class="btn-primary">✅ Salvar Folga</button>
+        </div>
+    </div>
+
+    <!-- ===== COBERTURA MODAL ===== -->
+    <div id="cobertura-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="cobertura-modal" aria-label="Fechar">✕</button>
+            <h2 id="cobertura-modal-title" class="modal-title">🔁 QRA de Cobertura</h2>
+            <div class="form-group">
+                <label class="form-label" for="cob-post">Posto (QTH) a cobrir</label>
+                <select id="cob-post" class="form-select"></select>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cob-date">Dia</label>
+                <input type="date" id="cob-date" class="form-input">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cob-turno">Turno / vaga a cobrir</label>
+                <select id="cob-turno" class="form-select"></select>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cob-qra">Quem vai cobrir</label>
+                <select id="cob-qra" class="form-select"></select>
+            </div>
+            <div class="form-group" id="cob-temp-group" style="display: none;">
+                <label class="form-label" for="cob-temp-name">Nome do QRA temporário</label>
+                <input type="text" id="cob-temp-name" class="form-input" placeholder="Ex: Carlos (extra)">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cob-note">Observação (opcional)</label>
+                <input type="text" id="cob-note" class="form-input" placeholder="Ex: cobrindo folga do João">
+            </div>
+            <div id="cob-check" class="info-box"></div>
+            <button id="save-cobertura" class="btn-primary">✅ Salvar Cobertura</button>
+        </div>
+    </div>
+
+    <!-- ===== EXPORT MODAL ===== -->
+    <div id="export-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="export-modal" aria-label="Fechar">✕</button>
+            <h2 class="modal-title">📱 Exportar para o WhatsApp</h2>
+            <div class="export-block">
+                <div class="export-title">📋 Escala</div>
+                <p class="export-hint">Noturno da data escolhida, seguido do diurno do dia seguinte (já com as coberturas).</p>
+                <div class="form-group">
+                    <label class="form-label" for="export-date">Noturno do dia</label>
+                    <input type="date" id="export-date" class="form-input">
+                </div>
+                <div id="export-range" class="export-hint"></div>
+                <button id="export-escala-btn" class="btn-primary">📋 Exportar escala</button>
+            </div>
+            <div class="export-block">
+                <div class="export-title">🗂️ Escala geral</div>
+                <p class="export-hint">Todos os postos com quem está em cada vaga (par/ímpar, dias escolhidos, sábado/domingo, escala dupla), os avulsos dos próximos 7 dias (coberturas, pedidos e folgas) e a reserva.</p>
+                <button id="export-geral-btn" class="btn-primary">🗂️ Exportar escala geral</button>
+            </div>
+            <div class="export-block">
+                <div class="export-title">🔁 Coberturas</div>
+                <p class="export-hint">Coberturas a resolver e coberturas agendadas.</p>
+                <button id="export-cob-btn" class="btn-primary btn-cover">🔁 Exportar coberturas</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== BACKUP / RESTORE MODAL ===== -->
+    <div id="backup-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" data-close="backup-modal" aria-label="Fechar">✕</button>
+            <h2 class="modal-title">💾 Backups</h2>
+            <p class="export-hint">A cada alteração no app um backup é salvo sozinho (ficam 30 dias). Restaurar faz postos, QRAs, folgas e coberturas voltarem a ficar como estavam naquele momento, para toda a equipe. Antes de restaurar, o que está no app agora também é salvo, então dá para desfazer.</p>
+            <div class="export-block">
+                <div class="export-title">⏪ Último backup</div>
+                <div id="backup-last" class="export-hint">Carregando…</div>
+                <button id="backup-restore-last" class="btn-primary" disabled>⏪ Restaurar o último backup</button>
+            </div>
+            <div class="export-block">
+                <div class="export-title">🕘 Todos os backups</div>
+                <div id="backup-list" class="backup-list"></div>
+            </div>
+            <div class="export-block">
+                <div class="export-title">📂 Restaurar de arquivo</div>
+                <p class="export-hint">Se o banco inteiro sumir: escolha um arquivo <b>coberturas_….json</b> da pasta backups-firebase (no PC ou no Google Drive).</p>
+                <input type="file" id="backup-file" accept=".json,application/json" class="form-input">
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== CONFIRM DIALOG ===== -->
+    <div id="confirm-overlay" class="modal-overlay">
+        <div class="confirm-box">
+            <p id="confirm-message" class="confirm-message">Tem certeza?</p>
+            <div class="confirm-actions">
+                <button id="confirm-no" class="btn-secondary">Cancelar</button>
+                <button id="confirm-yes" class="btn-danger">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MONTH TURN (31st → 1st) DIALOG ===== -->
+    <div id="parity-overlay" class="modal-overlay">
+        <div class="confirm-box parity-box">
+            <p id="parity-message" class="confirm-message"></p>
+            <div class="parity-options">
+                <button id="parity-keep" class="parity-option"></button>
+                <button id="parity-swap" class="parity-option"></button>
+            </div>
+            <div class="confirm-actions">
+                <button id="parity-cancel" class="btn-secondary">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== TOAST CONTAINER ===== -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- ===== FIREBASE SDK ===== -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+    <script src="auth-gate.js"></script>
+
+    <!-- ===== APP SCRIPT ===== -->
+    <script src="app.js"></script>
+
+    <!-- ===== VERSÃO INSTALÁVEL: service worker só desta pasta ===== -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('instalavel/sw.js', { scope: 'instalavel/' })
+                    .catch(err => console.warn('Service worker não registrado:', err));
+            });
+        }
+    </script>
+
+</body>
+</html>
