@@ -31,7 +31,15 @@ const DEFAULT_POSTS = [
 ];
 
 // Bump together with version.json on every deploy: open apps reload themselves when it changes
-const APP_VERSION = '2026-12-06.2';
+const APP_VERSION = '2026-12-06.3';
+
+// Only the installable version (link .../coberturas/instalavel/) changes anything. The old link
+// (.../coberturas/) shows everything live but is READ-ONLY: no button edits, and every write to
+// the database is refused. If the installable version ever breaks, set EDIT_ON_OLD_LINK to true
+// (and bump the version) to let the old link edit again.
+const EDIT_ON_OLD_LINK = false;
+const READ_ONLY = typeof location !== 'undefined' && !EDIT_ON_OLD_LINK && !location.pathname.includes('/instalavel/');
+const READ_ONLY_ERROR = 'Somente leitura: este link não altera nada. Use o app instalado.';
 
 const CATEGORY_ORDER = ['Segurança Econ', 'Segurança Nurban', 'Segurança Kallas', 'Segurança Cursino', 'Limpeza'];
 const CATEGORY_ICONS = { 'Segurança Econ': '🛡️', 'Segurança Nurban': '🏢', 'Segurança Kallas': '🔐', 'Segurança Cursino': '📍', 'Limpeza': '🧹' };
@@ -946,6 +954,7 @@ class FirebaseManager {
   }
 
   async seedPostsIfEmpty() {
+    if (READ_ONLY) return false; // a viewer never writes, not even the first import
     const snap = await this.db.ref('posts').once('value');
     if (snap.exists()) return false;
     const data = {};
@@ -954,11 +963,14 @@ class FirebaseManager {
     return true;
   }
 
-  set(path, value) { return this.db.ref(path).set(value); }
+  // Read-only link: every write is refused here, whatever screen tried it
+  blocked() { return READ_ONLY ? Promise.reject(new Error(READ_ONLY_ERROR)) : null; }
+
+  set(path, value) { return this.blocked() || this.db.ref(path).set(value); }
   // Atomic read-modify-write on the server value (fn returns the new value, or undefined to abort)
-  transaction(path, fn) { return this.db.ref(path).transaction(fn).then(r => r.committed); }
-  update(path, value) { return this.db.ref(path).update(value); }
-  remove(path) { return this.db.ref(path).remove(); }
+  transaction(path, fn) { return this.blocked() || this.db.ref(path).transaction(fn).then(r => r.committed); }
+  update(path, value) { return this.blocked() || this.db.ref(path).update(value); }
+  remove(path) { return this.blocked() || this.db.ref(path).remove(); }
 
   // ===== Backups inside the database =====
   // backups/meta/<id> = { ts, motivo, counts }  (small, for the list)
@@ -966,6 +978,7 @@ class FirebaseManager {
   // The rules let the team create a backup but only delete it after BACKUP_KEEP_DAYS.
   // tipo 'antes-restaurar' marks the snapshot taken right before a restore (the "undo")
   async saveBackup(state, motivo, tipo) {
+    if (READ_ONLY) throw new Error(READ_ONLY_ERROR);
     const id = this.db.ref('backups/meta').push().key;
     const ts = firebase.database.ServerValue.TIMESTAMP;
     const meta = { ts, motivo: String(motivo || 'Alteração').slice(0, 300), counts: backupCounts(state) };
@@ -992,6 +1005,7 @@ class FirebaseManager {
 
   // Deletes backups past the retention (1 day of slack for a device clock that runs ahead)
   async pruneBackups() {
+    if (READ_ONLY) return;
     const cutoff = Date.now() - (BACKUP_KEEP_DAYS + 1) * 86400000;
     const snap = await this.db.ref('backups/meta').orderByChild('ts').endAt(cutoff).limitToFirst(50).once('value');
     const updates = {};
@@ -1001,6 +1015,7 @@ class FirebaseManager {
 
   // Puts the app's collections back exactly as in the backup, in one atomic write
   restoreState(state) {
+    if (READ_ONLY) return Promise.reject(new Error(READ_ONLY_ERROR));
     const updates = {};
     BACKUP_PATHS.forEach(p => { updates[p] = state[p] || null; });
     return this.db.ref().update(updates);
@@ -1039,6 +1054,13 @@ class CoberturasApp {
   }
 
   init() {
+    if (READ_ONLY) {
+      document.body.classList.add('readonly');
+      const bar = document.createElement('div');
+      bar.className = 'readonly-banner';
+      bar.innerHTML = '👁️ <strong>Somente leitura</strong> — aqui você vê tudo em tempo real, mas não altera nada. Para lançar folgas, coberturas e escalas, use o <a href="instalavel/">app instalado</a>.';
+      document.querySelector('.main-content').prepend(bar);
+    }
     this.buildDayCheckboxes('post-days', 'day-cb');
     this.buildDayCheckboxes('qra-custom-days', 'custom-day-cb');
     this.buildHibridoGrid();
@@ -1125,6 +1147,7 @@ class CoberturasApp {
   // ===== Writes (with visible failure, never silent) =====
 
   async write(promise, successMsg) {
+    if (READ_ONLY) { promise.catch(() => {}); this.blockReadOnly(); return false; }
     if (!this.firebase.isConnected) {
       this.showToast('⚠️ Sem conexão: a alteração será enviada quando a internet voltar. Não feche o app.', 'error');
     }
@@ -1192,6 +1215,7 @@ class CoberturasApp {
   // ===== Restore (💾 button) =====
 
   async showBackupModal() {
+    if (this.blockReadOnly()) return;
     this.showModal('backup-modal');
     const last = document.getElementById('backup-last');
     const lastBtn = document.getElementById('backup-restore-last');
@@ -1271,12 +1295,14 @@ class CoberturasApp {
   }
 
   askRestore(state, label) {
+    if (this.blockReadOnly()) return;
     const c = backupCounts(state);
     this.confirm(`Restaurar o backup ${label}?\n\n${backupCountsLabel(c)}\n\nPostos, QRAs, folgas e coberturas voltam a ficar como nesse backup, para toda a equipe. O que está no app agora é salvo antes, então dá para desfazer.`,
       () => this.doRestore(state, label));
   }
 
   async doRestore(state, label) {
+    if (this.blockReadOnly()) return;
     if (!await this.askEscalaPassword('restaurar o backup (as escalas fixas voltam junto)')) return;
     // Save what is there now first, so the restore can be undone
     if (Object.values(this.loaded).every(Boolean)) {
@@ -1726,6 +1752,7 @@ class CoberturasApp {
 
   // Edit a QRA (name/phone) or create a reserve QRA from the QRAs tab. Slots change only via the post table.
   showQraModal(qraId) {
+    if (this.blockReadOnly()) return;
     const q = qraId ? this.sched.qras[qraId] : null;
     document.getElementById('qra-modal-title').textContent = q ? '✏️ Editar QRA' : '👤 Novo QRA (reserva)';
     document.getElementById('qra-id').value = q ? q.id : '';
@@ -1747,6 +1774,7 @@ class CoberturasApp {
   // Fill one vaga of a post: pick a QRA or type a new one. Post and vaga come from the table.
   // key "__custom__" = new vaga with chosen weekdays (shift + days picked in the form).
   async showAssignModal(postId, key) {
+    if (this.blockReadOnly()) return;
     const post = this.sched.posts[postId];
     if (!post) return;
     const custom = key === '__custom__';
@@ -1818,6 +1846,7 @@ class CoberturasApp {
   // Remove one vaga from a QRA. With escala dupla the other vaga stays; with none left he becomes
   // reserve and his future folgas (which only made sense for his vagas) are removed too.
   confirmUnassignQra(qraId, postId, key) {
+    if (this.blockReadOnly()) return;
     const s = this.sched;
     const q = s.qras[qraId];
     if (!q) return;
@@ -2012,6 +2041,7 @@ class CoberturasApp {
   }
 
   confirmDeleteQra(qraId) {
+    if (this.blockReadOnly()) return;
     const q = this.sched.qras[qraId];
     if (!q) return;
     const folgaIds = Object.values(this.sched.folgas).filter(f => f.qraId === qraId).map(f => f.id);
@@ -2035,6 +2065,7 @@ class CoberturasApp {
   }
 
   showFolgaModal(qraId) {
+    if (this.blockReadOnly()) return;
     if (Object.keys(this.sched.qras).length === 0) return this.showToast('Cadastre um QRA antes de lançar folgas', 'error');
     this.fillQraSelect('folga-qra', qraId, '<option value="">— selecione o QRA —</option>');
     document.getElementById('folga-date').value = addDays(todayStr(), 1);
@@ -2077,6 +2108,7 @@ class CoberturasApp {
   }
 
   confirmDeleteFolga(folgaId) {
+    if (this.blockReadOnly()) return;
     const f = this.sched.folgas[folgaId];
     if (!f) return;
     const q = this.sched.qras[f.qraId];
@@ -2088,6 +2120,7 @@ class CoberturasApp {
 
   // New cobertura, or edit one (editId) — e.g. to define the QRA of a request "a definir"
   showCoberturaModal({ postId, date, turno, qraId, folgaId, editId } = {}) {
+    if (this.blockReadOnly()) return;
     const edit = editId ? this.sched.coberturas[editId] : null;
     this.cobEditId = edit ? edit.id : null;
     this.cobFolgaId = edit ? (edit.folgaId || null) : (folgaId || null);
@@ -2304,6 +2337,7 @@ class CoberturasApp {
   }
 
   confirmDeleteCobertura(cobId) {
+    if (this.blockReadOnly()) return;
     const c = this.sched.coberturas[cobId];
     if (!c) return;
     this.confirm(`Excluir a cobertura ${c.pending ? 'a definir' : `de ${c.qraName}`} em ${dateLabel(c.date)}?`, () =>
@@ -2347,6 +2381,7 @@ class CoberturasApp {
   }
 
   showPostModal(postId) {
+    if (this.blockReadOnly()) return;
     const p = postId ? this.sched.posts[postId] : null;
     document.getElementById('add-post-modal-title').textContent = p ? '✏️ Editar Posto' : '➕ Novo Posto';
     document.getElementById('edit-post-id').value = p ? p.id : '';
@@ -2414,6 +2449,7 @@ class CoberturasApp {
   }
 
   confirmDeletePost(postId) {
+    if (this.blockReadOnly()) return;
     const p = this.sched.posts[postId];
     if (!p) return;
     const qras = Object.values(this.sched.qras).filter(q => this.sched.qraVagas(q).some(v => v.postId === postId));
@@ -2683,6 +2719,13 @@ class CoberturasApp {
   // devices stay signed in, so without this anyone holding one could add or remove a titular.
   askEscalaPassword(what) {
     return AuthGate.confirmPassword(`Escala fixa: digite a senha da equipe para ${what}.`);
+  }
+
+  // Read-only link: say so instead of opening a form (true = blocked)
+  blockReadOnly() {
+    if (!READ_ONLY) return false;
+    this.showToast('👁️ Somente leitura. Para lançar ou alterar, use o app instalado (link …/coberturas/instalavel/).', 'info');
+    return true;
   }
 
   confirm(message, onYes) {

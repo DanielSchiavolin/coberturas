@@ -1897,3 +1897,31 @@ body {
 .btn-small { width: auto; padding: 6px 12px; font-size: 0.8rem; flex-shrink: 0; }
 #backup-restore-last:disabled { opacity: 0.4; cursor: default; transform: none; }
 #backup-file { padding: 8px; }
+
+/* ===== Read-only link (the old address): everything visible, nothing editable ===== */
+.readonly-banner {
+  background: rgba(245, 166, 35, 0.15);
+  border: 1px solid rgba(245, 166, 35, 0.5);
+  color: #fff;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.readonly-banner a { color: #F5A623; font-weight: 700; }
+body.readonly .fab-add,
+body.readonly #backup-btn,
+body.readonly #config-btn,
+body.readonly #add-qra-btn,
+body.readonly #add-folga-btn,
+body.readonly #add-cobertura-btn,
+body.readonly .slot-add,
+body.readonly .chip-x,
+body.readonly .btn-edit-post,
+body.readonly .btn-delete-post,
+body.readonly .btn-icon,
+body.readonly .btn-mini-cover,
+body.readonly .btn-mini[onclick] { display: none !important; }
+body.readonly .slot-name,
+body.readonly .link-btn { cursor: default; }
