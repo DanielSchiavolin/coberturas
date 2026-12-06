@@ -31,7 +31,7 @@ const DEFAULT_POSTS = [
 ];
 
 // Bump together with version.json on every deploy: open apps reload themselves when it changes
-const APP_VERSION = '2026-12-06.1';
+const APP_VERSION = '2026-12-06.2';
 
 const CATEGORY_ORDER = ['Segurança Econ', 'Segurança Nurban', 'Segurança Kallas', 'Segurança Cursino', 'Limpeza'];
 const CATEGORY_ICONS = { 'Segurança Econ': '🛡️', 'Segurança Nurban': '🏢', 'Segurança Kallas': '🔐', 'Segurança Cursino': '📍', 'Limpeza': '🧹' };
@@ -595,6 +595,17 @@ class Schedule {
     return out;
   }
 
+  // A cobertura placed on a vaga counts for `vaga` when it names it, or when it names an EMPTY vaga
+  // of the same shift (e.g. saved on the empty "Diurno todo dia" of a post run by par/ímpar: it is
+  // really covering the titular who works that day)
+  cobOnVaga(c, vaga, shift) {
+    const key = this.vagaKey(vaga);
+    if (c.vaga === key) return true;
+    const named = this.parseVagaKey(c.postId, c.vaga);
+    return !this.slotHolder(c.postId, c.vaga, weekStart(c.date)) && !!this.slotHolder(vaga.postId, key, weekStart(c.date))
+      && this.vagaScheduled(named, c.date, shift) && this.vagaScheduled(vaga, c.date, shift);
+  }
+
   folgaOf(qraId, date) {
     return Object.values(this.folgas).find(f => f.qraId === qraId && f.date === date) || null;
   }
@@ -615,7 +626,7 @@ class Schedule {
     return Object.values(this.coberturas).find(c => {
       if (c.pending || c.id === excludeCobId || c.postId !== vaga.postId || c.date !== date
         || !shiftsOf(c.turno).includes(shift) || c.qraId === qra.id) return false;
-      if (c.vaga) return c.vaga === this.vagaKey(vaga);
+      if (c.vaga) return this.cobOnVaga(c, vaga, shift);
       if (c.folgaId && this.folgas[c.folgaId]) return this.folgas[c.folgaId].qraId === qra.id;
       return post ? Object.values(this.qras).filter(q => this.qraScheduled(q, date, shift, post.id)).length === 1 : false;
     }) || null;
@@ -738,7 +749,7 @@ class Schedule {
       .filter(c => !c.pending && c.postId === post.id && c.date >= from)
       .flatMap(c => shiftsOf(c.turno).map(shift => ({ cob: c, date: c.date, shift })))
       .filter(({ cob, date, shift }) => !slotEnded(post, date, shift)
-        && (cob.vaga ? cob.vaga === key : this.vagaScheduled(vaga, date, shift)))
+        && (cob.vaga ? this.cobOnVaga(cob, vaga, shift) : this.vagaScheduled(vaga, date, shift)))
       .sort((a, b) => (a.date + a.shift).localeCompare(b.date + b.shift));
   }
 
@@ -2112,12 +2123,18 @@ class CoberturasApp {
     let options = [];
     let note = '';
     if (post && date) {
-      const all = s.activeSlotsOn(post, date).map(({ slot, shift, holder }) => {
+      // An empty vaga whose shift has a titular in another vaga that day is not offered (e.g. the
+      // empty "Diurno todo dia" of a post filled by par/ímpar): the cobertura is for the QRA of the
+      // day. Coberturas saved on such a vaga before count for the titular's vaga.
+      const active = s.activeSlotsOn(post, date);
+      const hidden = new Set(active.filter(a => !a.holder && active.some(b => b.holder && b.shift === a.shift)).map(a => `${a.shift}|${a.slot}`));
+      const sameVaga = (c, slot, shift) => c.vaga === slot || hidden.has(`${shift}|${c.vaga}`);
+      const all = active.filter(a => !hidden.has(`${a.shift}|${a.slot}`)).map(({ slot, shift, holder }) => {
         const off = holder && s.folgaOf(holder.id, date);
         const covered = Object.values(s.coberturas).some(c => !c.pending && c.id !== this.cobEditId && c.postId === post.id
-          && c.date === date && shiftsOf(c.turno).includes(shift) && (c.vaga ? c.vaga === slot : !holder || off));
+          && c.date === date && shiftsOf(c.turno).includes(shift) && (c.vaga ? sameVaga(c, slot, shift) : !holder || off));
         const requested = Object.values(s.coberturas).some(c => c.pending && c.id !== this.cobEditId && c.postId === post.id
-          && c.date === date && shiftsOf(c.turno).includes(shift) && (!c.vaga || c.vaga === slot));
+          && c.date === date && shiftsOf(c.turno).includes(shift) && (!c.vaga || sameVaga(c, slot, shift)));
         // an empty vaga only needs someone if nobody else covers that shift that day (e.g. Jaguare:
         // "Diurno par" is empty but the chosen-days vagas already cover the diurno)
         const st = s.slotStatus(post, date, shift);
