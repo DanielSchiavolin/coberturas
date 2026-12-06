@@ -31,7 +31,7 @@ const DEFAULT_POSTS = [
 ];
 
 // Bump together with version.json on every deploy: open apps reload themselves when it changes
-const APP_VERSION = '2026-11-25.1';
+const APP_VERSION = '2026-12-06.1';
 
 const CATEGORY_ORDER = ['Segurança Econ', 'Segurança Nurban', 'Segurança Kallas', 'Segurança Cursino', 'Limpeza'];
 const CATEGORY_ICONS = { 'Segurança Econ': '🛡️', 'Segurança Nurban': '🏢', 'Segurança Kallas': '🔐', 'Segurança Cursino': '📍', 'Limpeza': '🧹' };
@@ -1266,6 +1266,7 @@ class CoberturasApp {
   }
 
   async doRestore(state, label) {
+    if (!await this.askEscalaPassword('restaurar o backup (as escalas fixas voltam junto)')) return;
     // Save what is there now first, so the restore can be undone
     if (Object.values(this.loaded).every(Boolean)) {
       const before = this.currentState();
@@ -1403,6 +1404,9 @@ class CoberturasApp {
       const dupla = holder && s.isDupla(holder);
       // an empty vaga that would put two people in the same shift is locked
       const lock = holder ? null : s.overlapHolders(vaga)[0];
+      // ...and hidden: "🔒 Fulano já cobre" on the empty "Diurno todo dia" row read as if Fulano
+      // were fixed there with no way to take him out (he is in the par/ímpar row, which has the ✕)
+      if (lock) return '';
       // an empty vaga with coberturas shows who covers it (and when)
       const covers = holder ? [] : s.vagaCoberturas(post, vaga);
       const coverHtml = covers.map(({ cob, date, shift }) =>
@@ -1731,7 +1735,7 @@ class CoberturasApp {
 
   // Fill one vaga of a post: pick a QRA or type a new one. Post and vaga come from the table.
   // key "__custom__" = new vaga with chosen weekdays (shift + days picked in the form).
-  showAssignModal(postId, key) {
+  async showAssignModal(postId, key) {
     const post = this.sched.posts[postId];
     if (!post) return;
     const custom = key === '__custom__';
@@ -1741,6 +1745,7 @@ class CoberturasApp {
       const lock = this.sched.overlapHolders(this.vagaForSlot(post, key))[0];
       if (lock) return this.showToast(`🔒 Esse turno já tem ${lock.qra.name} (${this.turnoLabel(lock.vaga)}). Tire ele antes para não ficar duas pessoas no mesmo turno.`, 'error');
     }
+    if (!await this.askEscalaPassword(`adicionar um QRA fixo em ${post.name}`)) return;
     document.getElementById('qra-modal-title').textContent = custom ? '👤 Vaga com dias escolhidos' : '👤 Adicionar QRA à vaga';
     document.getElementById('qra-id').value = '';
     document.getElementById('qra-post').value = postId;
@@ -1817,6 +1822,7 @@ class CoberturasApp {
       ? `Tirar ${q.name} da vaga ${this.vagaLabel(target)}? Ele continua em ${rest.map(v => this.vagaLabel(v)).join(' + ')}.`
       : `Tirar ${q.name} da vaga ${this.vagaLabel(target)}? Ele continua na lista geral de QRAs como reserva e pode ser usado em coberturas.${futureFolgas.length ? ` As ${futureFolgas.length} folga(s) futura(s) dele serão apagadas.` : ''}`;
     this.confirm(msg, async () => {
+      if (!await this.askEscalaPassword(`tirar ${q.name} da vaga`)) return;
       const left = await this.updateQraVagas(qraId, cur => {
         const idx = cur.findIndex(v => this.sameVaga(v, target));
         if (idx < 0) return cur; // already removed elsewhere: just rewrite clean data
@@ -1999,6 +2005,7 @@ class CoberturasApp {
     if (!q) return;
     const folgaIds = Object.values(this.sched.folgas).filter(f => f.qraId === qraId).map(f => f.id);
     this.confirm(`Excluir o QRA "${q.name}"?${folgaIds.length ? ` As ${folgaIds.length} folga(s) dele também serão apagadas.` : ''}`, async () => {
+      if (this.sched.qraVagas(q).length && !await this.askEscalaPassword(`excluir ${q.name}, que tem vaga fixa`)) return;
       const updates = { [`qras/${qraId}`]: null };
       folgaIds.forEach(id => { updates[`folgas/${id}`] = null; });
       await this.write(this.firebase.update('/', updates), `QRA ${q.name} excluído`);
@@ -2393,7 +2400,8 @@ class CoberturasApp {
     const p = this.sched.posts[postId];
     if (!p) return;
     const qras = Object.values(this.sched.qras).filter(q => this.sched.qraVagas(q).some(v => v.postId === postId));
-    this.confirm(`Excluir o posto "${p.name}"?${qras.length ? ` ${qras.length} QRA(s) perdem a vaga deste posto (os que ficarem sem vaga vão para a reserva).` : ''}`, () => {
+    this.confirm(`Excluir o posto "${p.name}"?${qras.length ? ` ${qras.length} QRA(s) perdem a vaga deste posto (os que ficarem sem vaga vão para a reserva).` : ''}`, async () => {
+      if (qras.length && !await this.askEscalaPassword(`excluir o posto ${p.name}, que tem QRAs fixos`)) return;
       const updates = { [`posts/${postId}`]: null };
       qras.forEach(q => {
         const rest = this.sched.qraVagas(q).filter(v => v.postId !== postId);
@@ -2653,6 +2661,12 @@ class CoberturasApp {
 
   showModal(id) { document.getElementById(id).classList.add('active'); }
   hideModal(id) { document.getElementById(id).classList.remove('active'); }
+
+  // Fixed escalas (who holds each vaga) change only with the team password, asked every time:
+  // devices stay signed in, so without this anyone holding one could add or remove a titular.
+  askEscalaPassword(what) {
+    return AuthGate.confirmPassword(`Escala fixa: digite a senha da equipe para ${what}.`);
+  }
 
   confirm(message, onYes) {
     document.getElementById('confirm-message').textContent = message;

@@ -115,6 +115,55 @@
       });
     },
 
+    // Asks the team password again before a protected action (e.g. changing a fixed escala).
+    // Checked by Firebase (re-authentication), never stored. Resolves true only if it is right.
+    // The field is a masked text input, not type=password, so the browser does not fill in the
+    // password saved on the device: whoever is holding it has to know the password.
+    confirmPassword(reason) {
+      buildOverlay();
+      return new Promise((resolve) => {
+        const box = document.createElement('div');
+        box.id = 'auth-gate';
+        box.className = 'active';
+        box.innerHTML = `
+          <form class="ag-box" autocomplete="off">
+            <h1>🔒 Senha da equipe</h1>
+            <p></p>
+            <input type="text" class="ag-secret" placeholder="Senha" autocomplete="off" autocapitalize="off"
+              autocorrect="off" spellcheck="false" style="-webkit-text-security: disc; text-security: disc;" required>
+            <button type="submit">Confirmar</button>
+            <button type="button" class="ag-cancel" style="margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)">Cancelar</button>
+            <div class="ag-error" role="alert"></div>
+          </form>`;
+        box.querySelector('p').textContent = reason || 'Digite a senha da equipe para continuar.';
+        document.body.appendChild(box);
+        const pwd = box.querySelector('.ag-secret');
+        const btn = box.querySelector('button[type=submit]');
+        const err = box.querySelector('.ag-error');
+        const done = (ok) => { box.remove(); resolve(ok); };
+        box.querySelector('.ag-cancel').addEventListener('click', () => done(false));
+        box.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          err.textContent = '';
+          btn.disabled = true;
+          btn.textContent = 'Conferindo...';
+          try {
+            const user = firebase.auth().currentUser;
+            if (!user) throw { code: 'auth/user-not-found' };
+            await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(TEAM_EMAIL, pwd.value));
+            done(true);
+          } catch (ex) {
+            err.textContent = ERRORS[ex && ex.code] || `Não foi possível conferir a senha (${(ex && ex.code) || 'erro'}).`;
+            pwd.value = '';
+            pwd.focus();
+            btn.disabled = false;
+            btn.textContent = 'Confirmar';
+          }
+        });
+        setTimeout(() => pwd.focus(), 50);
+      });
+    },
+
     signOut() {
       return firebase.auth().signOut();
     }

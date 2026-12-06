@@ -36,6 +36,10 @@ O "+ adicionar" da vaga já sabe o posto e o turno: basta escolher alguém da re
 
 **Escala dupla**: ao colocar numa vaga um QRA que já tem outra vaga (no mesmo posto ou em outro), o app pergunta "É ESCALA DUPLA?". Se houver choque de horário, recusa; se houver dobra (turno colado), avisa. Confirmando, o QRA aparece com o selo **2× ESCALA DUPLA** nas duas vagas e na lista, e qualquer cobertura para onde ele for mandado é verificada contra as duas escalas. O ✕ tira só aquela vaga.
 
+**Senha para mexer em escala fixa**: adicionar alguém numa vaga ("+ adicionar"), tirar da vaga (✕), excluir um QRA que tem vaga, excluir um posto com QRAs fixos e restaurar backup pedem a **senha da equipe toda vez**. Ela é conferida pelo Firebase e o navegador não preenche sozinho. Folgas e coberturas continuam sem senha.
+
+Num posto diurno, a linha "Diurno todo dia" some enquanto houver alguém em Diurno par ou ímpar (e vice-versa): para trocar, tire quem está na vaga com o ✕.
+
 ## Alertas
 - Card **pisca** (igual ao QTI) com "🚨 PRECISA DE COBERTURA" + data e turno sempre que houver folga sem cobertura nos próximos 7 dias ou turno de fim de semana vago em posto híbrido (a partir de segunda).
 - Botão 📱 exporta para o WhatsApp: 🟢 titular · 🟡 cobertura · 🔴 sem cobertura · ⚪ ninguém escalado, mais a lista do que precisa de cobertura.
