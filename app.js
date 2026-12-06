@@ -496,17 +496,20 @@ class Schedule {
     return keys;
   }
 
-  // Week whose weekend is the next one not over yet (weekly vagas are filled for it)
-  targetWeekOf(post) {
+  // Week whose Saturday (diurno_sabado) or Sunday (diurno_domingo / no turno) is the next one
+  // not over yet: weekly vagas are filled for it. Looking at the day of the vaga itself, so on a
+  // Sunday the "Diurno sábado" vaga already points to next Saturday, not to the one that is over.
+  targetWeekOf(post, turno) {
     const w = weekStart(todayStr());
-    return slotEnded(post, addDays(w, 6), 'diurno') ? addDays(w, 7) : w;
+    const day = turno === 'diurno_sabado' ? 5 : 6;
+    return slotEnded(post, addDays(w, day), 'diurno') ? addDays(w, 7) : w;
   }
 
   // QRA holding a vaga of a post. For weekly vagas: the holder for `week` (default: next weekend)
   slotHolder(postId, key, week) {
     const turno = String(key).split(':')[0];
     const weekly = WEEKLY_TURNOS.includes(turno);
-    const wk = weekly ? (week || this.targetWeekOf(this.posts[postId])) : null;
+    const wk = weekly ? (week || this.targetWeekOf(this.posts[postId], turno)) : null;
     return Object.values(this.qras).find(q => this.qraVagas(q)
       .some(v => v.postId === postId && this.vagaKey(v) === key && (!weekly || v.weekOf === wk))) || null;
   }
@@ -1343,7 +1346,7 @@ class CoberturasApp {
 
   vagaForSlot(post, key) {
     const v = this.sched.parseVagaKey(post.id, key);
-    if (WEEKLY_TURNOS.includes(v.turno)) v.weekOf = this.sched.targetWeekOf(post);
+    if (WEEKLY_TURNOS.includes(v.turno)) v.weekOf = this.sched.targetWeekOf(post, v.turno);
     return v;
   }
 
@@ -1852,7 +1855,8 @@ class CoberturasApp {
     if (!q) return;
     const vagas = s.qraVagas(q);
     const post = s.posts[postId];
-    const wk = post && WEEKLY_TURNOS.includes(String(key).split(':')[0]) ? s.targetWeekOf(post) : null;
+    const turno = String(key).split(':')[0];
+    const wk = post && WEEKLY_TURNOS.includes(turno) ? s.targetWeekOf(post, turno) : null;
     const target = vagas.find(v => v.postId === postId && s.vagaKey(v) === key && (!wk || v.weekOf === wk))
       || vagas.find(v => v.postId === postId && s.vagaKey(v) === key) || vagas.find(v => v.postId === postId) || vagas[0];
     if (!target) return;
