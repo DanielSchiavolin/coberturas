@@ -31,7 +31,7 @@ const DEFAULT_POSTS = [
 ];
 
 // Bump together with version.json on every deploy: open apps reload themselves when it changes
-const APP_VERSION = '2026-12-08.1';
+const APP_VERSION = '2026-12-08.2';
 
 // Only the installable version (link .../coberturas/instalavel/) changes anything. The old link
 // (.../coberturas/) shows everything live but is READ-ONLY: no button edits, and every write to
@@ -61,12 +61,13 @@ const QRA_TURNOS = {
   // vagas with chosen weekdays (stored in vaga.dows), e.g. Jaguare: Mosca seg/qua/sex, Isaque ter/qui/sáb/dom
   diurno_dias: { label: '☀️ Diurno', short: '☀️D', shifts: ['diurno'], parity: null, custom: true },
   noturno_dias: { label: '🌙 Noturno', short: '🌙D', shifts: ['noturno'], parity: null, custom: true },
-  // 4x2 posts: each one works 4 days and rests 2, on a 6-day cycle counted from post.cicloInicio
-  // (1st working day of the Diurno). cycle = positions of the cycle (0–5) worked, per shift.
-  // The folguista takes the 2 folgas of the diurno (day shift) and then the 2 of the noturno (night).
-  diurno_4x2: { label: '☀️ Diurno 4x2', short: '☀️4x2', shifts: ['diurno'], parity: null, cycle: { diurno: [0, 1, 2, 3] } },
-  noturno_4x2: { label: '🌙 Noturno 4x2', short: '🌙4x2', shifts: ['noturno'], parity: null, cycle: { noturno: [2, 3, 4, 5] } },
-  folguista_4x2: { label: '🔀 Folguista 4x2', short: '🔀4x2', shifts: ['diurno', 'noturno'], parity: null, cycle: { diurno: [4, 5], noturno: [0, 1] } },
+  // 4x2 posts: each one works 4 days and rests 2 (6-day cycle). The folga days are typed by hand in
+  // the post: post.folgaDiurno / post.folgaNoturno = 1st of the 2 folga days of that titular (it
+  // repeats every 6 days). The folguista works the diurno on the Diurno's folgas and the noturno
+  // on the Noturno's. cycle = whose folgas rule the vaga.
+  diurno_4x2: { label: '☀️ Diurno 4x2', short: '☀️4x2', shifts: ['diurno'], parity: null, cycle: 'diurno' },
+  noturno_4x2: { label: '🌙 Noturno 4x2', short: '🌙4x2', shifts: ['noturno'], parity: null, cycle: 'noturno' },
+  folguista_4x2: { label: '🔀 Folguista 4x2', short: '🔀4x2', shifts: ['diurno', 'noturno'], parity: null, cycle: 'folguista' },
   // legacy values, kept so older records still work
   noturno: { label: '🌙 Noturno', short: '🌙', shifts: ['noturno'], parity: null },
   '24h': { label: '🔄 24h', short: '🔄', shifts: ['diurno', 'noturno'], parity: null },
@@ -113,12 +114,35 @@ function alternationParity(date) {
   return (((dayNumber(date) - dayNumber(ALTERNATION_ANCHOR)) % 2) + 2) % 2;
 }
 
-// Position (0–5) of `date` in the 6-day cycle of a 4x2 post, or null when the post is not 4x2 or
-// has no cycle start yet. Position 0 = post.cicloInicio = 1st of the Diurno's 4 working days.
+// 4x2 posts. { diurno, noturno } = 1st of the 2 folga days of each titular ('' = not set yet), or
+// null when the post is not 4x2. (cicloInicio: posts saved by the first 4x2 version.)
 const CYCLE_4X2_DAYS = 6;
-function cyclePos4x2(post, date) {
-  if (!post || post.escalaType !== '4x2' || !post.cicloInicio) return null;
-  return (((dayNumber(date) - dayNumber(post.cicloInicio)) % CYCLE_4X2_DAYS) + CYCLE_4X2_DAYS) % CYCLE_4X2_DAYS;
+function folgas4x2(post) {
+  if (!post || post.escalaType !== '4x2') return null;
+  const old = post.cicloInicio;
+  return { diurno: post.folgaDiurno || (old ? addDays(old, 4) : ''), noturno: post.folgaNoturno || (old || '') };
+}
+
+// Is the titular of `shift` on folga on `date`? true / false, or null while his folgas are not set
+function titularOff4x2(post, shift, date) {
+  const f = folgas4x2(post);
+  if (!f || !f[shift]) return null;
+  return (((dayNumber(date) - dayNumber(f[shift])) % CYCLE_4X2_DAYS) + CYCLE_4X2_DAYS) % CYCLE_4X2_DAYS < 2;
+}
+
+// What the chosen folgas do to the folguista, over one cycle: choques = dates he would work day
+// AND night (both titulares off) · dobras = dates he leaves the night at 07h straight into the day
+function folguistaConflicts4x2(post) {
+  const out = { choques: [], dobras: [] };
+  const f = folgas4x2(post);
+  if (!f || !f.diurno || !f.noturno) return out;
+  for (let i = 0; i < CYCLE_4X2_DAYS; i++) {
+    const date = addDays(f.diurno, i);
+    const night = titularOff4x2(post, 'noturno', date);
+    if (night && titularOff4x2(post, 'diurno', date)) out.choques.push(date);
+    else if (night && titularOff4x2(post, 'diurno', addDays(date, 1))) out.dobras.push(date);
+  }
+  return out;
 }
 
 // A month ending on an odd day (31, or 29 in a leap February) swaps the turmas' day parity on the
@@ -524,15 +548,22 @@ class Schedule {
   }
 
   // Next 6 days (one whole cycle) of a 4x2 vaga, from `from`: the dates it works each shift and
-  // the dates it rests. null when the vaga is not 4x2 or the post has no cycle start.
+  // the dates it rests. { unset: true } while its folgas were not typed; null when not a 4x2 vaga.
   cycleDays(vaga, from = todayStr()) {
     const def = QRA_TURNOS[vaga.turno];
-    if (!def || !def.cycle || cyclePos4x2(this.posts[vaga.postId], from) === null) return null;
+    const post = this.posts[vaga.postId];
+    const f = folgas4x2(post);
+    if (!def || !def.cycle || !f) return null;
+    if (def.cycle === 'folguista' ? !(f.diurno || f.noturno) : !f[def.cycle]) return { unset: true };
     const out = { diurno: [], noturno: [], folga: [] };
     for (let i = 0; i < CYCLE_4X2_DAYS; i++) {
       const date = addDays(from, i);
-      const shift = def.shifts.find(sh => def.cycle[sh].includes(cyclePos4x2(this.posts[vaga.postId], date)));
-      out[shift || 'folga'].push(date);
+      const worked = def.shifts.filter(sh => {
+        const off = titularOff4x2(post, sh, date);
+        return def.cycle === 'folguista' ? off === true : off !== true;
+      });
+      worked.forEach(sh => out[sh].push(date));
+      if (!worked.length) out.folga.push(date);
     }
     return out;
   }
@@ -557,7 +588,13 @@ class Schedule {
     if (!def || !def.shifts.includes(shift)) return false;
     const d = parseDate(date);
     if (def.parity !== null && alternationParity(date) !== def.parity) return false;
-    if (def.cycle && !(def.cycle[shift] || []).includes(cyclePos4x2(this.posts[vaga.postId], date))) return false;
+    if (def.cycle) {
+      // titular: every day but his folgas (every day while they are not set) · folguista: only on them
+      const p4 = this.posts[vaga.postId];
+      if (!p4 || p4.escalaType !== '4x2') return false;
+      const off = titularOff4x2(p4, shift, date);
+      if (def.cycle === 'folguista' ? off !== true : off === true) return false;
+    }
     if (def.dows && !def.dows.includes(d.getDay())) return false;
     if (def.custom && !(vaga.dows || []).includes(d.getDay())) return false;
     if (WEEKLY_TURNOS.includes(vaga.turno) && vaga.weekOf && vaga.weekOf !== weekStart(date)) return false;
@@ -1394,6 +1431,7 @@ class CoberturasApp {
     if (!def || !def.cycle) return '';
     const days = this.sched.cycleDays(v);
     if (!days) return '';
+    if (days.unset) return '⚠️ folgas não definidas (✏️ no posto)';
     const list = dates => dates.map(ddmm).join(', ');
     if (def.shifts.length === 1) return `folga ${list(days.folga)}`;
     return [[plain ? 'dia' : '☀️', days.diurno], [plain ? 'noite' : '🌙', days.noturno], ['folga', days.folga]]
@@ -2434,26 +2472,35 @@ class CoberturasApp {
     show('group-alert-noturno', type !== 'diurno');
     show('group-standard-days', type !== 'hibrido' && type !== '4x2');
     show('group-ciclo-4x2', type === '4x2');
-    const ciclo = document.getElementById('new-post-ciclo');
-    if (type === '4x2' && !ciclo.value) ciclo.value = todayStr();
     this.updateCicloPreview();
     show('group-hibrido-days', type === 'hibrido');
   }
 
-  // Preview of the 4x2 cycle under the start date: who works each of the first 6 days
+  // 4x2 folgas typed in the post form, as a post-like object
+  form4x2() {
+    return { escalaType: '4x2', folgaDiurno: document.getElementById('new-post-folga-diurno').value,
+      folgaNoturno: document.getElementById('new-post-folga-noturno').value };
+  }
+
+  // Preview under the folga dates: who works each shift on the next 6 days, and any clash/dobra
+  // the chosen dates give the folguista
   updateCicloPreview() {
     const box = document.getElementById('ciclo-4x2-preview');
-    const start = document.getElementById('new-post-ciclo').value;
     if (!box) return;
-    if (!start) { box.innerHTML = ''; return; }
-    const fake = { escalaType: '4x2', cicloInicio: start };
-    const who = (date, shift) => ['diurno_4x2', 'noturno_4x2', 'folguista_4x2']
-      .find(t => (QRA_TURNOS[t].cycle[shift] || []).includes(cyclePos4x2(fake, date)));
-    const name = { diurno_4x2: 'Diurno', noturno_4x2: 'Noturno', folguista_4x2: 'Folguista' };
-    box.innerHTML = [0, 1, 2, 3, 4, 5].map(i => {
+    const fake = this.form4x2();
+    const start = [fake.folgaDiurno, fake.folgaNoturno].filter(Boolean).sort()[0];
+    if (!start) { box.innerHTML = 'Sem folgas definidas: o Diurno e o Noturno ficam escalados todos os dias e o Folguista em nenhum.'; return; }
+    const who = (date, shift, name) => {
+      const off = titularOff4x2(fake, shift, date);
+      return off === null ? `${name} (folga não definida)` : (off ? 'Folguista' : name);
+    };
+    const c = folguistaConflicts4x2(fake);
+    const lines = [0, 1, 2, 3, 4, 5].map(i => {
       const d = addDays(start, i);
-      return `<div>${DAY_NAMES[parseDate(d).getDay()]} ${ddmm(d)}: ☀️ ${name[who(d, 'diurno')]} · 🌙 ${name[who(d, 'noturno')]}</div>`;
-    }).join('') + '<div>…e repete a cada 6 dias.</div>';
+      const flag = c.choques.includes(d) ? ' ⛔ folguista nos dois turnos' : (c.dobras.includes(d) ? ' ⚠️ folguista sai da noite e dobra no dia seguinte' : '');
+      return `<div>${DAY_NAMES[parseDate(d).getDay()]} ${ddmm(d)}: ☀️ ${who(d, 'diurno', 'Diurno')} · 🌙 ${who(d, 'noturno', 'Noturno')}${flag}</div>`;
+    });
+    box.innerHTML = lines.join('') + '<div>…e repete a cada 6 dias.</div>';
   }
 
   showPostModal(postId) {
@@ -2470,7 +2517,9 @@ class CoberturasApp {
     document.getElementById('new-post-custom-category').value = known.includes(cat) ? '' : cat;
     const escala = p ? p.escalaType : 'diurno';
     document.getElementById('new-post-escala-type').value = escala;
-    document.getElementById('new-post-ciclo').value = p ? (p.cicloInicio || '') : '';
+    const f4 = folgas4x2(p) || { diurno: '', noturno: '' };
+    document.getElementById('new-post-folga-diurno').value = f4.diurno;
+    document.getElementById('new-post-folga-noturno').value = f4.noturno;
     this.updateEscalaUI(escala);
     document.getElementById('new-post-alert-diurno').value = p ? (p.alertTimeDiurno || DEFAULT_ALERT.diurno) : DEFAULT_ALERT.diurno;
     document.getElementById('new-post-alert-noturno').value = p ? (p.alertTimeNoturno || DEFAULT_ALERT.noturno) : DEFAULT_ALERT.noturno;
@@ -2495,7 +2544,8 @@ class CoberturasApp {
     let alertTimeDiurno = document.getElementById('new-post-alert-diurno').value;
     let alertTimeNoturno = document.getElementById('new-post-alert-noturno').value;
     let days = [...document.querySelectorAll('.day-cb:checked')].map(cb => Number(cb.value));
-    const cicloInicio = document.getElementById('new-post-ciclo').value;
+    const f4 = this.form4x2();
+    const clash4 = escalaType === '4x2' ? folguistaConflicts4x2(f4) : { choques: [], dobras: [] };
     const hibridoSchedule = [];
     for (let i = 0; i < 7; i++) hibridoSchedule.push(document.getElementById(`hibrido-day-${i}`).value);
 
@@ -2510,7 +2560,9 @@ class CoberturasApp {
       if (!usesT2) alertTimeNoturno = '';
     } else if (escalaType === '4x2') {
       days = ALL_DAYS.slice();
-      if (!cicloInicio) return this.showToast('Informe o 1º dia de trabalho do Diurno (início do ciclo 4x2)', 'error');
+      if (clash4.choques.length) {
+        return this.showToast(`⛔ Não dá: em ${clash4.choques.map(ddmm).join(' e ')} o Diurno e o Noturno folgam juntos e o Folguista ficaria nos dois turnos. Mude uma das folgas.`, 'error');
+      }
     } else {
       if (days.length === 0) return this.showToast('Selecione pelo menos um dia de funcionamento', 'error');
       if (escalaType === 'diurno') alertTimeNoturno = '';
@@ -2521,13 +2573,20 @@ class CoberturasApp {
     const id = editId || makeId(name);
     const post = { id, name, category, escalaType, days, alertTimeDiurno, alertTimeNoturno };
     if (escalaType === 'hibrido') post.hibridoSchedule = hibridoSchedule;
-    if (escalaType === '4x2') post.cicloInicio = cicloInicio;
+    if (escalaType === '4x2' && f4.folgaDiurno) post.folgaDiurno = f4.folgaDiurno;
+    if (escalaType === '4x2' && f4.folgaNoturno) post.folgaNoturno = f4.folgaNoturno;
     const feriado = document.getElementById('hibrido-feriado').value;
     if (escalaType === 'hibrido' && feriado !== 'auto') post.hibridoFeriado = feriado;
     const startDate = document.getElementById('new-post-start').value;
     if (startDate) post.startDate = startDate;
-    this.hideModal('add-post-modal');
-    await this.write(this.firebase.set(`posts/${id}`, post), editId ? `Posto ${name} atualizado` : `Posto ${name} criado`);
+    const save = () => {
+      this.hideModal('add-post-modal');
+      return this.write(this.firebase.set(`posts/${id}`, post), editId ? `Posto ${name} atualizado` : `Posto ${name} criado`);
+    };
+    if (clash4.dobras.length) {
+      return this.confirm(`⚠️ Com essas folgas o Folguista DOBRA: sai do noturno de ${clash4.dobras.map(ddmm).join(' e ')} às 07h e já entra no diurno. Para não dobrar, a 1ª folga do Noturno deve ser 2 ou 3 dias depois da 1ª folga do Diurno. Salvar mesmo assim?`, save);
+    }
+    await save();
   }
 
   confirmDeletePost(postId) {
@@ -2855,7 +2914,8 @@ class CoberturasApp {
       document.getElementById('custom-category-group').style.display = e.target.value === 'custom' ? 'block' : 'none';
     });
     on('new-post-escala-type', 'change', e => this.updateEscalaUI(e.target.value));
-    on('new-post-ciclo', 'change', () => this.updateCicloPreview());
+    on('new-post-folga-diurno', 'change', () => this.updateCicloPreview());
+    on('new-post-folga-noturno', 'change', () => this.updateCicloPreview());
 
     on('add-qra-btn', 'click', () => this.showQraModal(null));
     on('save-qra', 'click', () => this.saveQra());
