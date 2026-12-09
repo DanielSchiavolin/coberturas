@@ -168,6 +168,7 @@
                     <option value="diurno">☀️ Diurno (07h às 19h)</option>
                     <option value="noturno">🌙 Noturno (19h às 07h)</option>
                     <option value="24h">🔄 24 Horas</option>
+                    <option value="4x2">🔀 4x2 (diurno, noturno e folguista)</option>
                     <option value="hibrido">📅 Híbrido (noturno seg–sex 17h, sáb/dom/feriado 19h)</option>
                 </select>
             </div>
@@ -176,6 +177,13 @@
                 <label class="form-label" for="new-post-start">Começa a operar em (opcional)</label>
                 <input type="date" id="new-post-start" class="form-input">
                 <small class="form-note">Posto novo que ainda não abriu: dá para montar a escala antes, sem gerar alerta nem choque até essa data.</small>
+            </div>
+
+            <div class="form-group" id="group-ciclo-4x2" style="display: none;">
+                <label class="form-label" for="new-post-ciclo">4x2: 1º dia de trabalho do Diurno</label>
+                <input type="date" id="new-post-ciclo" class="form-input">
+                <small class="form-note">Cada um trabalha 4 dias e folga 2. O Diurno trabalha 4 dias a partir desta data; o Folguista cobre as 2 folgas dele (de dia) e, em seguida, as 2 folgas do Noturno (à noite).</small>
+                <div id="ciclo-4x2-preview" class="form-note"></div>
             </div>
 
             <div class="form-group" id="group-alert-diurno">

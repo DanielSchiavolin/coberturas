@@ -25,7 +25,10 @@ Cada posto tem uma **tabela de vagas** e cada vaga aceita **um QRA só** (para t
 - **24h**: Diurno par · Diurno ímpar · Noturno par · Noturno ímpar
 - **Noturno**: Noturno par · Noturno ímpar
 - **Híbrido**: Diurno seg–sex (se houver) · Diurno sábado · Diurno domingo · Noturno par · Noturno ímpar
-- **Diurno**: Diurno (todos os dias de funcionamento)
+- **Diurno**: Diurno par · Diurno ímpar (a vaga "Diurno todo dia" não é mais oferecida; quem trabalha todo dia fica nas duas, par e ímpar)
+- **4x2**: Diurno 4x2 · Noturno 4x2 · Folguista 4x2
+
+**4x2**: cada um trabalha 4 dias e folga 2, num ciclo de 6 dias contado a partir do campo **"4x2: 1º dia de trabalho do Diurno"** do posto (o cadastro mostra a prévia dos 6 dias). O Diurno trabalha os dias 1 a 4 do ciclo e folga 5 e 6; o Folguista faz o diurno dos dias 5 e 6 e o noturno dos dias 1 e 2, e folga 3 e 4; o Noturno trabalha as noites dos dias 3 a 6 e folga 1 e 2. Assim o folguista nunca dobra. A tabela do posto mostra as próximas folgas de cada vaga. O posto 4x2 opera 24h todos os dias.
 
 Par/ímpar = **12x36 alternado contínuo**: quem trabalha num dia folga no seguinte, sem exceção (quem trabalhou dia 31 folga dia 1). O nome da vaga segue os dias do mês: quando um mês termina no dia 31, as turmas invertem no dia 1 e o nome troca junto (quem era "Noturno par" em outubro aparece como "Noturno ímpar" em novembro, porque passa a trabalhar os dias ímpares). Uma semana antes da virada a tabela avisa ("ímpar a partir de 01/11"). Posto que ainda não abriu já mostra os nomes do mês em que começa. O selo "HOJE" na tabela mostra quem está de serviço.
 
@@ -38,7 +41,7 @@ O "+ adicionar" da vaga já sabe o posto e o turno: basta escolher alguém da re
 
 **Senha para mexer em escala fixa**: adicionar alguém numa vaga ("+ adicionar"), tirar da vaga (✕), excluir um QRA que tem vaga, excluir um posto com QRAs fixos e restaurar backup pedem a **senha da equipe toda vez**. Ela é conferida pelo Firebase e o navegador não preenche sozinho. Folgas e coberturas continuam sem senha.
 
-Num posto diurno, a linha "Diurno todo dia" some enquanto houver alguém em Diurno par ou ímpar (e vice-versa): para trocar, tire quem está na vaga com o ✕.
+Num posto diurno, quem ainda está na antiga vaga "Diurno todo dia" continua aparecendo nela (e as linhas par/ímpar ficam escondidas); ao tirar com o ✕ a vaga some e sobram só Diurno par e ímpar.
 
 ## Alertas
 - Card **pisca** (igual ao QTI) com "🚨 PRECISA DE COBERTURA" + data e turno sempre que houver folga sem cobertura nos próximos 7 dias ou turno de fim de semana vago em posto híbrido (a partir de segunda).

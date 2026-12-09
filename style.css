@@ -226,6 +226,12 @@ body {
   color: #2ECC71;
 }
 
+.post-type-badge.badge-4x2 {
+  background: rgba(26, 188, 156, 0.25);
+  color: #1ABC9C;
+  border: 1px solid rgba(26, 188, 156, 0.4);
+}
+
 .post-type-badge.hibrido {
   background: rgba(155, 89, 182, 0.2);
   color: #9B59B6;
