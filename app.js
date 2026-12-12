@@ -31,7 +31,7 @@ const DEFAULT_POSTS = [
 ];
 
 // Bump together with version.json on every deploy: open apps reload themselves when it changes
-const APP_VERSION = '2026-12-08.2';
+const APP_VERSION = '2026-12-12.1';
 
 // Only the installable version (link .../coberturas/instalavel/) changes anything. The old link
 // (.../coberturas/) shows everything live but is READ-ONLY: no button edits, and every write to
@@ -2237,8 +2237,9 @@ class CoberturasApp {
   }
 
   // Turno options = vagas of the post working on that date that NEED someone: empty, titular on
-  // folga, or with a request "a definir". Vagas with the titular present (or already covered) are
-  // only listed when nothing is open. "Dia inteiro" only when both shifts are open.
+  // folga, or with a request "a definir" come first. Vagas with the titular present (or already
+  // covered) are listed after them, so they can still be chosen (e.g. the noturno of a day whose
+  // diurno has a request). "Dia inteiro" only when both shifts are open.
   // Option value: "<shift>|<vaga key>".
   refreshCobTurnoOptions(preferred) {
     const s = this.sched;
@@ -2286,9 +2287,9 @@ class CoberturasApp {
         options.push({ value: '24h|', label: '🔄 Dia inteiro (diurno + noturno)' });
       }
       if (options.length === 0 && all.length) {
-        options = all;
         note = 'Nenhuma vaga aberta neste dia: todas têm titular presente ou já estão cobertas.';
       }
+      options.push(...all.filter(o => !options.includes(o)));
     }
     if (options.length === 0) {
       // Post closed that day (or nothing selected yet): plain shifts
