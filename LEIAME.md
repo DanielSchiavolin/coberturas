@@ -71,3 +71,6 @@ Num posto diurno, quem ainda está na antiga vaga "Diurno todo dia" continua apa
 
 ## Publicar uma versão nova
 Ao publicar, aumente o número em `APP_VERSION` (app.js) **e** em `version.json` (o mesmo valor). Os apps abertos verificam a cada 5 minutos e se atualizam sozinhos.
+
+## Conector do Claude (MCP)
+A pasta `mcp/` tem um servidor MCP somente leitura para consultar a escala, a cobertura dos postos e as pendências pelo Claude (conector personalizado). Ele usa a lógica deste `app.js`, então depois de mudar o `app.js` publique o servidor de novo. Instalação e uso: `mcp/LEIAME.md`.
